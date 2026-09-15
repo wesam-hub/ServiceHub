@@ -1,0 +1,291 @@
+﻿using FluentValidation;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using ServiceHub.Application.Common.Results;
+using ServiceHub.Application.DTOS;
+using ServiceHub.Application.Interfaces;
+using ServiceHub.Domain.Constants;
+using ServiceHub.Domain.Entities;
+using System.Security.Claims;
+
+namespace ServiceHub.API.Controllers
+{
+    [Route("api/[controller]")]
+    [ApiController]
+    public class ServiceRequestsController : ControllerBase
+    {
+        private readonly IServiceRequestRepository _serviceRequestRepository;
+
+        private readonly IRequestTypeRepository _requestTypeRepository;
+
+        private readonly IValidator<SaveServiceRequestDto> _Validator;
+
+        private readonly IServiceRequestWorkflowService _workflowService;
+
+        public ServiceRequestsController(IServiceRequestRepository serviceRequestRepository, IRequestTypeRepository requestTypeRepository, IValidator<SaveServiceRequestDto> validator, IServiceRequestWorkflowService workflowService)
+        {
+            _serviceRequestRepository = serviceRequestRepository;
+            _requestTypeRepository = requestTypeRepository;
+            _Validator = validator;
+            _workflowService = workflowService;
+        }
+
+
+        //[Authorize(Roles = "Employee")]
+        //[HttpPost("{id}/Submit")]
+        //public async Task<IActionResult> Submit(int id)
+        //{
+        //    var result = await _workflowService.SubmitAsync(id);
+
+        //    if (!result.IsSuccess)
+        //    {
+        //        return BadRequest(result.Message);
+        //    }
+
+        //    return Ok(result.Message);
+        //}
+
+
+        [Authorize(Roles = "Admin")]
+        [HttpPost("{requestId}/assign/{technicianId}")]
+        public async Task<IActionResult> Assign(int requestId,string technicianId)
+        {
+            var result =
+                await _workflowService.AssignAsync(
+                    requestId,
+                    technicianId);
+
+            if (!result.IsSuccess)
+            {
+                return BadRequest(result.Message);
+            }
+
+            return Ok(result.Message);
+        }
+
+        [Authorize(Roles = "Manager")]
+        [HttpPost("{id}/Approve")]
+        public async Task<IActionResult> Approve(int id)
+        {
+            var result = await _workflowService.ApproveAsync(id);
+
+            if (!result.IsSuccess)
+            {
+                return BadRequest(result.Message);
+            }
+
+            return Ok(result.Message);
+        }
+
+
+        [Authorize(Roles = "Manager")]
+        [HttpPost("{id}/Reject")]
+        public async Task<IActionResult> Reject(int id)
+        {
+            var result = await _workflowService.RejectAsync(id);
+
+            if (!result.IsSuccess)
+            {
+                return BadRequest(result.Message);
+            }
+
+            return Ok(result.Message);
+        }
+
+
+
+        [Authorize(Roles = "Employee")]
+        [HttpPost("CreateServiceRequest")]
+        public async Task<IActionResult> Create(SaveServiceRequestDto dto)
+        {
+            var validationResult = await _Validator.ValidateAsync(dto);
+
+            if (!validationResult.IsValid)
+            {
+                return BadRequest(validationResult.Errors);
+            }
+
+            var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+            var userName = User.FindFirstValue(ClaimTypes.Name);
+
+            if (dto.RequestTypeId > 0)
+            {
+                var requestType =
+                    await _requestTypeRepository.GetByIdAsync(dto.RequestTypeId);
+
+                if (requestType == null)
+                {
+                    return BadRequest("Invalid request type.");
+                }
+            }
+
+            var exists = await _serviceRequestRepository.ExistsByNameAsync(dto.Title);
+
+            if (exists)
+            {
+                return BadRequest("service request already exists.");
+            }
+
+            var serviceRequest = new ServiceRequest
+            {
+                Title = dto.Title.Trim(),
+                Description = dto.Description.Trim(),
+                RequestTypeId = dto.RequestTypeId,
+
+                StatusId = RequestStatusIds.Submitted,
+
+                CreatedAt = DateTime.UtcNow,
+                CreatedByUserId = userId
+            };
+
+            await _serviceRequestRepository.AddAsync(serviceRequest);
+
+            var serviceRequestById =
+                await _serviceRequestRepository.GetByIdAsync(serviceRequest.Id);
+
+            var serviceRequestDto = new ServiceRequestDto
+            {
+                Id = serviceRequestById.Id,
+                Title = serviceRequestById.Title,
+                Description = serviceRequestById.Description,
+                RequestTypeId = serviceRequestById.RequestTypeId,
+                RequestTypeName = serviceRequestById.RequestType.Name,
+                StatusId = serviceRequestById.StatusId,
+                StatusName = serviceRequestById.Status.Name,
+                CreatedAt = serviceRequestById.CreatedAt.ToLocalTime()
+                .ToString("yyyy-MM-dd HH:mm:ss"),
+                CreatedByUserId = userId,
+                Username = userName
+                
+            };
+
+            return Ok(serviceRequestDto);
+        }
+
+        [HttpGet("GetAll")]
+        public async Task<IActionResult> GetAll()
+        {
+            var serviceRequests =
+                await _serviceRequestRepository.GetAllAsync();
+
+            var result = serviceRequests.Select(x =>
+                new ServiceRequestDto
+                {
+                    Id = x.Id,
+                    Title = x.Title,
+                    Description = x.Description,
+
+                    RequestTypeId = x.RequestTypeId,
+                    RequestTypeName = x.RequestType.Name,
+
+                    StatusId = x.StatusId,
+                    StatusName = x.Status.Name,
+
+                    CreatedAt = x.CreatedAt.ToLocalTime()
+                    .ToString("yyyy-MM-dd HH:mm:ss")
+                });
+
+            return Ok(result);
+        }
+
+        [HttpGet("GetById/{id}")]
+        public async Task<IActionResult> GetById(int id)
+        {
+            var serviceRequest =
+                await _serviceRequestRepository.GetByIdAsync(id);
+
+            if (serviceRequest == null)
+            {
+                return NotFound();
+            }
+
+            var result = new ServiceRequestDto
+            {
+                Id = serviceRequest.Id,
+                Title = serviceRequest.Title,
+                Description = serviceRequest.Description,
+
+                RequestTypeId = serviceRequest.RequestTypeId,
+                RequestTypeName = serviceRequest.RequestType.Name,
+
+                StatusId = serviceRequest.StatusId,
+                StatusName = serviceRequest.Status.Name,
+
+                CreatedAt = serviceRequest.CreatedAt.ToLocalTime()
+                .ToString("yyyy-MM-dd HH:mm:ss")
+            };
+
+            return Ok(result);
+        }
+
+        [HttpPut("Update/{id}")]
+        public async Task<IActionResult> Update(int id, SaveServiceRequestDto dto)
+        {
+            var validationResult = await _Validator.ValidateAsync(dto);
+
+            if (!validationResult.IsValid)
+            {
+                return BadRequest(validationResult.Errors);
+            }
+
+            var serviceRequest =
+                await _serviceRequestRepository.GetByIdAsync(id);
+
+            if (serviceRequest == null)
+            {
+                return NotFound();
+            }
+
+            var requestType =
+                await _requestTypeRepository.GetByIdAsync(dto.RequestTypeId);
+
+            if (requestType == null)
+            {
+                return BadRequest("Invalid request type.");
+            }
+
+            serviceRequest.Title = dto.Title.Trim();
+            serviceRequest.Description = dto.Description.Trim();
+            serviceRequest.RequestTypeId = dto.RequestTypeId;
+
+            await _serviceRequestRepository.UpdateAsync(serviceRequest);
+
+            var updatedRequest =
+                await _serviceRequestRepository.GetByIdAsync(id);
+
+            var result = new ServiceRequestDto
+            {
+                Id = updatedRequest!.Id,
+                Title = updatedRequest.Title,
+                Description = updatedRequest.Description,
+                RequestTypeId = updatedRequest.RequestTypeId,
+                RequestTypeName = updatedRequest.RequestType.Name,
+                StatusId = updatedRequest.StatusId,
+                StatusName = updatedRequest.Status.Name,
+                CreatedAt = updatedRequest.CreatedAt.ToLocalTime()
+                .ToString("yyyy-MM-dd HH:mm:ss")
+            };
+
+            return Ok(result);
+        }
+
+        [HttpDelete("Delete/{id}")]
+        public async Task<IActionResult> Delete(int id)
+        {
+            var serviceRequest =
+                await _serviceRequestRepository.GetByIdAsync(id);
+
+            if (serviceRequest == null)
+            {
+                return NotFound();
+            }
+
+            await _serviceRequestRepository.DeleteAsync(serviceRequest);
+
+            return Ok("SR removed successfully");
+        }
+    }
+
+    
+}
