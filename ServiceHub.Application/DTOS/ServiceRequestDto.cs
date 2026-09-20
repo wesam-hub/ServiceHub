@@ -27,5 +27,8 @@ namespace ServiceHub.Application.DTOS
         public string CreatedByUserId { get; set; } = string.Empty;
 
         public string Username { get; set; } = string.Empty;
+
+        public string? AssignedTechnicianId { get; set; }
+        public string? AssignedTechnicianName { get; set; }
     }
 }

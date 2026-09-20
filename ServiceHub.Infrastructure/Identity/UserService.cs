@@ -1,4 +1,6 @@
 ﻿using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using ServiceHub.Application.DTOS.Users;
 using ServiceHub.Application.Interfaces;
 using System;
 using System.Collections.Generic;
@@ -28,6 +30,55 @@ namespace ServiceHub.Infrastructure.Identity
             }
 
             return await _userManager.IsInRoleAsync(user,roleName);
+        }
+
+        public async Task<string?> GetUserNameByIdAsync(string userId)
+        {
+            var user =
+                await _userManager.FindByIdAsync(userId);
+
+            return user?.UserName;
+        }
+
+        public async Task<IEnumerable<UserSummaryDto>> GetUsersInRoleAsync(string roleName)
+        {
+            var users =   await _userManager.GetUsersInRoleAsync(roleName);
+
+
+            return users.Select(user =>
+               new UserSummaryDto
+               {
+                   Id = user.Id,
+                   UserName = user.UserName ?? "",
+                   Email = user.Email ?? "",
+                   RoleName = roleName
+               });
+
+        }
+
+
+        public async Task<IEnumerable<UserSummaryDto>> GetAllUsersAsync()
+        {
+            var users = await _userManager.Users
+                .ToListAsync();
+
+            var result = new List<UserSummaryDto>();
+
+            foreach (var user in users)
+            {
+                var roles =
+                    await _userManager.GetRolesAsync(user);
+
+                result.Add(new UserSummaryDto
+                {
+                    Id = user.Id,
+                    UserName = user.UserName ?? "",
+                    Email = user.Email ?? "",
+                    Roles = roles
+                });
+            }
+
+            return result;
         }
     }
 }

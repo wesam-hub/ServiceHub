@@ -2,6 +2,7 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using ServiceHub.Application.Interfaces;
 using ServiceHub.Infrastructure.Identity;
 
 namespace ServiceHub.API.Controllers
@@ -13,13 +14,16 @@ namespace ServiceHub.API.Controllers
     {
         private readonly UserManager<ApplicationUser> _userManager;
         private readonly RoleManager<IdentityRole> _roleManager;
+        private readonly IUserService _userservice;
 
         public UsersController(
             UserManager<ApplicationUser> userManager,
-            RoleManager<IdentityRole> roleManager)
+            RoleManager<IdentityRole> roleManager,
+            IUserService userservice)
         {
             _userManager = userManager;
             _roleManager = roleManager;
+            _userservice = userservice;
         }
 
 
@@ -65,6 +69,16 @@ namespace ServiceHub.API.Controllers
 
             return Ok(
                 $"Role '{roleName}' added successfully.");
+        }
+
+
+
+        [HttpGet("GetAllUsers")]
+        public async Task<IActionResult> GetAllUsers()
+        {
+            var users = await _userservice.GetAllUsersAsync();
+
+            return Ok(users);
         }
 
 

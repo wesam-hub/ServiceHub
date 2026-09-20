@@ -16,8 +16,8 @@ namespace ServiceHub.Application.Common.Results
 
         Task<OperationResult> AssignAsync(int requestId,string technicianId);
 
-        Task<OperationResult> StartAsync(int requestId);
+        Task<OperationResult> StartAsync(int requestId, string technicianId);
 
-        Task<OperationResult> CompleteAsync(int requestId);
+        Task<OperationResult> CompleteAsync(int requestId, string technicianId);
     }
 }

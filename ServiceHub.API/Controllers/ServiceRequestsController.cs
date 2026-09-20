@@ -23,12 +23,15 @@ namespace ServiceHub.API.Controllers
 
         private readonly IServiceRequestWorkflowService _workflowService;
 
-        public ServiceRequestsController(IServiceRequestRepository serviceRequestRepository, IRequestTypeRepository requestTypeRepository, IValidator<SaveServiceRequestDto> validator, IServiceRequestWorkflowService workflowService)
+        private readonly IUserService _userService;
+
+        public ServiceRequestsController(IServiceRequestRepository serviceRequestRepository, IRequestTypeRepository requestTypeRepository, IValidator<SaveServiceRequestDto> validator, IServiceRequestWorkflowService workflowService, IUserService userService)
         {
             _serviceRequestRepository = serviceRequestRepository;
             _requestTypeRepository = requestTypeRepository;
             _Validator = validator;
             _workflowService = workflowService;
+            _userService = userService;
         }
 
 
@@ -48,6 +51,16 @@ namespace ServiceHub.API.Controllers
 
 
         [Authorize(Roles = "Admin")]
+        [HttpGet("GetTechnicians")]
+        public async Task<ActionResult> GetTechnicians()
+        {
+            var technicians = await _userService.GetUsersInRoleAsync("Technician");
+
+            return Ok(technicians);
+        }
+
+
+        [Authorize(Roles = "Admin")]
         [HttpPost("{requestId}/assign/{technicianId}")]
         public async Task<IActionResult> Assign(int requestId,string technicianId)
         {
@@ -63,6 +76,61 @@ namespace ServiceHub.API.Controllers
 
             return Ok(result.Message);
         }
+
+
+        [Authorize(Roles = "Technician")]
+        [HttpPost("{requestId}/start")]
+        public async Task<IActionResult> Start(int requestId)
+        {
+            var technicianId =
+                User.FindFirstValue(
+                    ClaimTypes.NameIdentifier);
+
+            if (string.IsNullOrEmpty(technicianId))
+            {
+                return Unauthorized();
+            }
+
+            var result =
+                await _workflowService.StartAsync(
+                    requestId,
+                    technicianId);
+
+            if (!result.IsSuccess)
+            {
+                return BadRequest(result.Message);
+            }
+
+            return Ok(result.Message);
+        }
+
+
+        [Authorize(Roles = "Technician")]
+        [HttpPost("{requestId}/complete")]
+        public async Task<IActionResult> Complete(int requestId)
+        {
+            var technicianId =
+                User.FindFirstValue(
+                    ClaimTypes.NameIdentifier);
+
+            if (string.IsNullOrEmpty(technicianId))
+            {
+                return Unauthorized();
+            }
+
+            var result =
+                await _workflowService.CompleteAsync(
+                    requestId,
+                    technicianId);
+
+            if (!result.IsSuccess)
+            {
+                return BadRequest(result.Message);
+            }
+
+            return Ok(result.Message);
+        }
+
 
         [Authorize(Roles = "Manager")]
         [HttpPost("{id}/Approve")]
@@ -136,7 +204,8 @@ namespace ServiceHub.API.Controllers
                 StatusId = RequestStatusIds.Submitted,
 
                 CreatedAt = DateTime.UtcNow,
-                CreatedByUserId = userId
+                CreatedByUserId = userId,
+                
             };
 
             await _serviceRequestRepository.AddAsync(serviceRequest);
@@ -163,28 +232,61 @@ namespace ServiceHub.API.Controllers
             return Ok(serviceRequestDto);
         }
 
+        [Authorize(Roles = "Employee")]
         [HttpGet("GetAll")]
         public async Task<IActionResult> GetAll()
         {
             var serviceRequests =
                 await _serviceRequestRepository.GetAllAsync();
 
-            var result = serviceRequests.Select(x =>
-                new ServiceRequestDto
+            var result = new List<ServiceRequestDto>();
+
+            foreach (var request in serviceRequests)
+            {
+                var createdByUserName =
+                    await _userService.GetUserNameByIdAsync(
+                        request.CreatedByUserId);
+
+                string? assignedTechnicianName = null;
+
+                if (!string.IsNullOrEmpty(
+                    request.AssignedTechnicianId))
                 {
-                    Id = x.Id,
-                    Title = x.Title,
-                    Description = x.Description,
+                    assignedTechnicianName =
+                        await _userService.GetUserNameByIdAsync(
+                            request.AssignedTechnicianId);
+                }
 
-                    RequestTypeId = x.RequestTypeId,
-                    RequestTypeName = x.RequestType.Name,
+                result.Add(new ServiceRequestDto
+                {
+                    Id = request.Id,
 
-                    StatusId = x.StatusId,
-                    StatusName = x.Status.Name,
+                    Title = request.Title,
+                    Description = request.Description,
 
-                    CreatedAt = x.CreatedAt.ToLocalTime()
-                    .ToString("yyyy-MM-dd HH:mm:ss")
+                    RequestTypeId = request.RequestTypeId,
+                    RequestTypeName = request.RequestType.Name,
+
+                    StatusId = request.StatusId,
+                    StatusName = request.Status.Name,
+
+                    CreatedByUserId =
+                        request.CreatedByUserId,
+
+                    Username =
+                        createdByUserName ?? "",
+
+                    AssignedTechnicianId =
+                        request.AssignedTechnicianId,
+
+                    AssignedTechnicianName =
+                        assignedTechnicianName,
+
+                    CreatedAt = request.CreatedAt
+                        .ToLocalTime()
+                        .ToString("yyyy-MM-dd HH:mm:ss")
                 });
+            }
 
             return Ok(result);
         }

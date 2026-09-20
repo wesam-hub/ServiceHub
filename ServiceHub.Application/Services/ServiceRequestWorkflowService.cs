@@ -106,9 +106,53 @@ namespace ServiceHub.Application.Common.Results
             };
         }
 
-        public Task<OperationResult> CompleteAsync(int requestId)
+        public async Task<OperationResult> CompleteAsync(int requestId, string technicianId)
         {
-            throw new NotImplementedException();
+            var serviceRequest =
+                await _repository.GetByIdAsync(requestId);
+
+            if (serviceRequest == null)
+            {
+                return new OperationResult
+                {
+                    IsSuccess = false,
+                    Message = "Request not found."
+                };
+            }
+
+            if (serviceRequest.StatusId !=
+                RequestStatusIds.InProgress)
+            {
+                return new OperationResult
+                {
+                    IsSuccess = false,
+                    Message =
+                        "Only inprogress requests can be completed."
+                };
+            }
+
+            if (serviceRequest.AssignedTechnicianId !=
+                technicianId)
+            {
+                return new OperationResult
+                {
+                    IsSuccess = false,
+                    Message =
+                        "This request is not assigned to you."
+                };
+            }
+
+            serviceRequest.StatusId =
+                RequestStatusIds.Completed;
+
+            await _repository.UpdateAsync(serviceRequest);
+
+            return new OperationResult
+            {
+                IsSuccess = true,
+                Message =
+                    "Request completed successfully."
+            };
         }
 
         public async Task<OperationResult> RejectAsync(int id)
@@ -145,9 +189,53 @@ namespace ServiceHub.Application.Common.Results
             };
         }
 
-        public Task<OperationResult> StartAsync(int requestId)
+        public async Task<OperationResult> StartAsync(int requestId, string technicianId)
         {
-            throw new NotImplementedException();
+            var serviceRequest =
+                await _repository.GetByIdAsync(requestId);
+
+            if (serviceRequest == null)
+            {
+                return new OperationResult
+                {
+                    IsSuccess = false,
+                    Message = "Request not found."
+                };
+            }
+
+            if (serviceRequest.StatusId !=
+                RequestStatusIds.Assigned)
+            {
+                return new OperationResult
+                {
+                    IsSuccess = false,
+                    Message =
+                        "Only assigned requests can be started."
+                };
+            }
+
+            if (serviceRequest.AssignedTechnicianId !=
+                technicianId)
+            {
+                return new OperationResult
+                {
+                    IsSuccess = false,
+                    Message =
+                        "This request is not assigned to you."
+                };
+            }
+
+            serviceRequest.StatusId =
+                RequestStatusIds.InProgress;
+
+            await _repository.UpdateAsync(serviceRequest);
+
+            return new OperationResult
+            {
+                IsSuccess = true,
+                Message =
+                    "Request started successfully."
+            };
         }
 
         //public async Task<OperationResult> SubmitAsync(int id)
