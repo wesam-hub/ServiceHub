@@ -3,9 +3,12 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
+using ServiceHub.API.Middleware;
 using ServiceHub.Application.Common.Results;
 using ServiceHub.Application.Interfaces;
+using ServiceHub.Application.Interfaces.Ai;
 using ServiceHub.Application.Validators.RequestTypes;
+using ServiceHub.Infrastructure.AI;
 using ServiceHub.Infrastructure.Data;
 using ServiceHub.Infrastructure.Identity;
 using ServiceHub.Infrastructure.Repositories;
@@ -45,6 +48,8 @@ builder.Services.AddScoped<IRequestTypeRepository, RequestTypeRepository>();
 builder.Services.AddScoped<IServiceRequestRepository, ServiceRequestRepository>();
 builder.Services.AddScoped<IServiceRequestWorkflowService, ServiceRequestWorkflowService>();
 builder.Services.AddScoped<IUserService, UserService>();
+builder.Services.AddScoped<IAiService, AiService>();
+builder.Services.AddScoped<IRequestHistoryRepository,RequestHistoryRepository>();
 
 
 // JWT
@@ -134,7 +139,11 @@ if (app.Environment.IsDevelopment())
     app.UseSwaggerUI();
 }
 
+
+
 app.UseHttpsRedirection();
+
+app.UseMiddleware<ExceptionMiddleware>();
 
 app.UseAuthentication();
 

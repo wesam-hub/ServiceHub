@@ -2,6 +2,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.RazorPages;
 using ServiceHub.Application.Common.Results;
 using ServiceHub.Application.DTOS;
 using ServiceHub.Application.Interfaces;
@@ -25,13 +26,22 @@ namespace ServiceHub.API.Controllers
 
         private readonly IUserService _userService;
 
-        public ServiceRequestsController(IServiceRequestRepository serviceRequestRepository, IRequestTypeRepository requestTypeRepository, IValidator<SaveServiceRequestDto> validator, IServiceRequestWorkflowService workflowService, IUserService userService)
+        private readonly IRequestHistoryRepository _requestHistoryRepository;
+
+        public ServiceRequestsController(
+            IServiceRequestRepository serviceRequestRepository, 
+            IRequestTypeRepository requestTypeRepository,
+            IValidator<SaveServiceRequestDto> validator,
+            IServiceRequestWorkflowService workflowService,
+            IUserService userService,
+            IRequestHistoryRepository requestHistoryRepository)
         {
             _serviceRequestRepository = serviceRequestRepository;
             _requestTypeRepository = requestTypeRepository;
             _Validator = validator;
             _workflowService = workflowService;
             _userService = userService;
+            _requestHistoryRepository = requestHistoryRepository;
         }
 
 
@@ -49,6 +59,9 @@ namespace ServiceHub.API.Controllers
         //    return Ok(result.Message);
         //}
 
+
+        [HttpGet("test-error")]
+        
 
         [Authorize(Roles = "Admin")]
         [HttpGet("GetTechnicians")]
@@ -210,6 +223,17 @@ namespace ServiceHub.API.Controllers
 
             await _serviceRequestRepository.AddAsync(serviceRequest);
 
+            await _requestHistoryRepository.AddAsync(
+            new RequestHistory
+            {
+                ServiceRequestId = serviceRequest.Id,
+                Action = "Created",
+                FromStatusId = null,
+                ToStatusId = RequestStatusIds.Submitted,
+                PerformedByUserId = userId,
+                PerformedAt = DateTime.UtcNow
+            });
+
             var serviceRequestById =
                 await _serviceRequestRepository.GetByIdAsync(serviceRequest.Id);
 
@@ -291,35 +315,45 @@ namespace ServiceHub.API.Controllers
             return Ok(result);
         }
 
-        [HttpGet("GetById/{id}")]
+
+        [Authorize]
+        [HttpGet("{id:int}")]
         public async Task<IActionResult> GetById(int id)
         {
+            var userId =
+                User.FindFirstValue(ClaimTypes.NameIdentifier);
+
+            if (string.IsNullOrEmpty(userId))
+            {
+                return Unauthorized();
+            }
+
             var serviceRequest =
                 await _serviceRequestRepository.GetByIdAsync(id);
 
             if (serviceRequest == null)
             {
-                return NotFound();
+                return NotFound("Service request not found.");
             }
 
-            var result = new ServiceRequestDto
+            if (User.IsInRole("Employee") &&
+                serviceRequest.CreatedByUserId != userId)
             {
-                Id = serviceRequest.Id,
-                Title = serviceRequest.Title,
-                Description = serviceRequest.Description,
+                return Forbid();
+            }
 
-                RequestTypeId = serviceRequest.RequestTypeId,
-                RequestTypeName = serviceRequest.RequestType.Name,
+            if (User.IsInRole("Technician") &&
+                serviceRequest.AssignedTechnicianId != userId)
+            {
+                return Forbid();
+            }
 
-                StatusId = serviceRequest.StatusId,
-                StatusName = serviceRequest.Status.Name,
-
-                CreatedAt = serviceRequest.CreatedAt.ToLocalTime()
-                .ToString("yyyy-MM-dd HH:mm:ss")
-            };
+            var result =  await MapToDtoAsync(serviceRequest);
 
             return Ok(result);
         }
+
+
 
         [HttpPut("Update/{id}")]
         public async Task<IActionResult> Update(int id, SaveServiceRequestDto dto)
@@ -387,6 +421,167 @@ namespace ServiceHub.API.Controllers
 
             return Ok("SR removed successfully");
         }
+
+
+        [Authorize(Roles = "Employee")]
+        [HttpGet("my-requests")]
+        public async Task<IActionResult> GetMyRequests()
+        {
+            var userId =
+                User.FindFirstValue(
+                    ClaimTypes.NameIdentifier);
+
+            if (string.IsNullOrEmpty(userId))
+            {
+                return Unauthorized();
+            }
+
+            var serviceRequests =
+                await _serviceRequestRepository
+                    .GetByCreatedByUserIdAsync(userId);
+
+            var result = new List<ServiceRequestDto>();
+
+            foreach (var request in serviceRequests)
+            {
+                result.Add(
+                    await MapToDtoAsync(request));
+            }
+
+            return Ok(result);
+        }
+
+
+        [Authorize(Roles = "Technician")]
+        [HttpGet("assigned-to-me")]
+        public async Task<IActionResult> GetAssignedToMe()
+        {
+            var technicianId =
+                User.FindFirstValue(
+                    ClaimTypes.NameIdentifier);
+
+            var technicianName =
+                User.FindFirstValue(
+                    ClaimTypes.Name);
+
+            if (string.IsNullOrEmpty(technicianId))
+            {
+                return Unauthorized();
+            }
+
+            var serviceRequests =
+                await _serviceRequestRepository
+                    .GetByAssignedTechnicianIdAsync(
+                        technicianId);
+
+            var result = new List<ServiceRequestDto>();
+
+            foreach (var request in serviceRequests)
+            {
+                result.Add(
+                    await MapToDtoAsync(request));
+            }
+
+            return Ok(result);
+        }
+
+        [Authorize(Roles = "Manager")]
+        [HttpGet("manager-requests")]
+        public async Task<IActionResult> GetManagerRequests([FromQuery] int? statusId, [FromQuery] int? requestTypeId, [FromQuery] string? search , [FromQuery] int pageNumber = 1, [FromQuery] int pageSize = 10)
+        {
+            if (pageNumber < 1)
+            {
+                return BadRequest(
+                    "Page number must be greater than zero.");
+            }
+
+            if (pageSize < 1 || pageSize > 100)
+            {
+                return BadRequest(
+                    "Page size must be between 1 and 100.");
+            }
+
+            var serviceRequests =
+                await _serviceRequestRepository
+                    .GetManagerRequestsAsync(statusId, requestTypeId, search, pageNumber, pageSize);
+
+            var result = new List<ServiceRequestDto>();
+
+            foreach (var request in serviceRequests.Items)
+            {
+                result.Add(await MapToDtoAsync(request));
+            }
+
+
+            var totalPages =
+            (int)Math.Ceiling(
+            serviceRequests.TotalCount / (double)pageSize);
+
+            return Ok(new
+            {
+                PageNumber = pageNumber,
+                PageSize = pageSize,
+                TotalCount = serviceRequests.TotalCount,
+                TotalPages = totalPages,
+                Data = result
+            });
+        }
+
+
+        private async Task<ServiceRequestDto> MapToDtoAsync(ServiceRequest request)
+        {
+            var createdByUserName =
+                await _userService.GetUserNameByIdAsync(
+                    request.CreatedByUserId);
+
+            string? technicianName = null;
+
+            if (!string.IsNullOrEmpty(request.AssignedTechnicianId))
+            {
+                technicianName =
+                    await _userService.GetUserNameByIdAsync(
+                        request.AssignedTechnicianId);
+            }
+
+            return new ServiceRequestDto
+            {
+                Id = request.Id,
+                Title = request.Title,
+                Description = request.Description,
+
+                RequestTypeId = request.RequestTypeId,
+                RequestTypeName = request.RequestType.Name,
+
+                StatusId = request.StatusId,
+                StatusName = request.Status.Name,
+
+                CreatedByUserId = request.CreatedByUserId,
+                Username = createdByUserName ?? "",
+
+                AssignedTechnicianId =
+                    request.AssignedTechnicianId,
+
+                AssignedTechnicianName =
+                    technicianName,
+
+                CreatedAt = request.CreatedAt
+                    .ToLocalTime()
+                    .ToString("yyyy-MM-dd HH:mm:ss")
+            };
+        }
+
+
+        [Authorize(Roles = "Manager")]
+        [HttpGet("summary")]
+        public async Task<IActionResult> GetRequestSummary()
+        {
+            var result =
+                await _serviceRequestRepository
+                    .GetRequestSummaryAsync();
+
+            return Ok(result);
+        }
+
     }
 
     

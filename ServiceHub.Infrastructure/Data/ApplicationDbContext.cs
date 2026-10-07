@@ -25,6 +25,8 @@ namespace ServiceHub.Infrastructure.Data
 
         public DbSet<ServiceRequest> ServiceRequests { get; set; }
 
+        public DbSet<RequestHistory> RequestHistories { get; set; }
+
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
             base.OnModelCreating(modelBuilder);
